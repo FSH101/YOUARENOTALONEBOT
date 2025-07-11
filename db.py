@@ -1,0 +1,28 @@
+
+import aiosqlite
+from datetime import datetime
+
+DB_PATH = "thoughts.db"
+
+async def init_db():
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS thoughts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
+                likes INTEGER DEFAULT 0
+            );
+        """)
+        await db.commit()
+
+async def save_thought(text):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT INTO thoughts (text) VALUES (?);", (text,))
+        await db.commit()
+
+async def get_random_thought():
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT text FROM thoughts ORDER BY RANDOM() LIMIT 1;") as cursor:
+            row = await cursor.fetchone()
+            return row[0] if row else "Пока мыслей нет. Ты можешь быть первым 💬"
