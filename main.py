@@ -1,15 +1,16 @@
-    from aiogram import Bot, Dispatcher, executor, types
+
+from aiogram import Bot, Dispatcher, executor, types
 import asyncio
 import os
 import db
 
 TOKEN = os.getenv("BOT_TOKEN")
-    bot = Bot(token=TOKEN)
+bot = Bot(token=TOKEN)
 dp = Dispatcher(bot)
 
 # === Главное меню ===
 def main_menu():
-        keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
     buttons = [
         types.KeyboardButton("📝 Поговорить"),
         types.KeyboardButton("👂 Услышать мысль")
@@ -21,7 +22,7 @@ def main_menu():
 # === СТАРТ ===
 @dp.message_handler(commands=['start'])
 async def start(message: types.Message):
-        await message.answer(
+    await message.answer(
         "👋 Привет. Это бот *Ты не один*.\nЗдесь ты можешь делиться мыслями и читать чужие — абсолютно анонимно.",
         reply_markup=main_menu(),
         parse_mode="Markdown"
