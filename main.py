@@ -42,20 +42,31 @@ async def button_talk(message: types.Message):
 
 @dp.message(F.text == "👂 Услышать мысль")
 async def button_hear(message: types.Message):
-    random_thought = await db.get_random_thought()
-    await message.answer(f"🎧 Мысль кого-то:\n\n\"{random_thought}\"", reply_markup=main_menu())
+    random_thought_data = await db.get_random_thought()
+    if random_thought_data:
+        thought_text = random_thought_data[1]  # text is at index 1
+        await message.answer(f"🎧 Мысль кого-то:\n\n\"{thought_text}\"", reply_markup=main_menu())
+    else:
+        await message.answer("🎧 Пока мыслей нет. Ты можешь быть первым 💬", reply_markup=main_menu())
 
 # === ОБРАБОТКА ТЕКСТОВЫХ СООБЩЕНИЙ ===
 @dp.message(F.text)
 async def handle_text(message: types.Message):
     # Check if user is in "waiting_for_thought" state
     # For simplicity, we'll treat any text message as a thought to save
-    await db.save_thought(message.text)
-    random_thought = await db.get_random_thought()
-    await message.answer(
-        f"🫂 Вот мысль другого человека:\n\n\"{random_thought}\"", 
-        reply_markup=main_menu()
-    )
+    await db.save_thought(message.from_user.id, message.text)
+    random_thought_data = await db.get_random_thought()
+    if random_thought_data:
+        thought_text = random_thought_data[1]  # text is at index 1
+        await message.answer(
+            f"🫂 Вот мысль другого человека:\n\n\"{thought_text}\"", 
+            reply_markup=main_menu()
+        )
+    else:
+        await message.answer(
+            "🫂 Пока мыслей нет. Ты можешь быть первым 💬",
+            reply_markup=main_menu()
+        )
 
 # === ЗАПУСК ===
 async def on_startup():

@@ -1,6 +1,5 @@
 
 import aiosqlite
-from datetime import datetime
 
 DB_PATH = "thoughts.db"
 
@@ -9,20 +8,29 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS thoughts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
                 text TEXT NOT NULL,
-                timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
-                likes INTEGER DEFAULT 0
+                timestamp TEXT DEFAULT CURRENT_TIMESTAMP
             );
         """)
         await db.commit()
 
-async def save_thought(text):
+
+async def save_thought(user_id, text):
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO thoughts (text) VALUES (?);", (text,))
+        await db.execute("INSERT INTO thoughts (user_id, text) VALUES (?, ?);", (user_id, text))
         await db.commit()
+
 
 async def get_random_thought():
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT text FROM thoughts ORDER BY RANDOM() LIMIT 1;") as cursor:
+        async with db.execute("SELECT id, text FROM thoughts ORDER BY RANDOM() LIMIT 1;") as cursor:
             row = await cursor.fetchone()
-            return row[0] if row else "Пока мыслей нет. Ты можешь быть первым 💬"
+            return row if row else None
+
+
+async def get_thought_author(thought_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT user_id FROM thoughts WHERE id = ?;", (thought_id,)) as cursor:
+            row = await cursor.fetchone()
+            return row[0] if row else None
