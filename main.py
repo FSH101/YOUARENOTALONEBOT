@@ -24,11 +24,13 @@ user_data = {}
 
 # === Главное меню ===
 def main_menu():
-    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    keyboard.add(
-        types.KeyboardButton("📝 Поговорить"),
-        types.KeyboardButton("👂 Услышать мысль"),
-        types.KeyboardButton("🗂 Мои мысли")
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📝 Поговорить")],
+            [KeyboardButton(text="👂 Услышать мысль")],
+            [KeyboardButton(text="🗂 Мои мысли")]
+        ],
+        resize_keyboard=True
     )
     return keyboard
 
