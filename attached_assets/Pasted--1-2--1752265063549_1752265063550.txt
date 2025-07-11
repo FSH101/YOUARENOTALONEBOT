@@ -1,0 +1,116 @@
+Отлично! Ниже — готовый код с:
+	1.	🗑 Удалением своих мыслей
+	2.	📂 Сортировкой мыслей по теме и дате
+	3.	📦 Обновлением базы и всех обработчиков
+
+📁 Обновление db.py
+
+Добавь или замени:
+
+# Получить все мысли пользователя
+async def get_user_thoughts(user_id, sort_by="date_desc"):
+    query = "SELECT id, text, topic, created_at FROM thoughts WHERE user_id = ?"
+    if sort_by == "date_asc":
+        query += " ORDER BY created_at ASC"
+    elif sort_by == "topic":
+        query += " ORDER BY topic ASC, created_at DESC"
+    else:
+        query += " ORDER BY created_at DESC"
+
+    async with aiosqlite.connect("thoughts.db") as db:
+        async with db.execute(query, (user_id,)) as cursor:
+            return await cursor.fetchall()
+
+# Удалить мысль
+async def delete_thought(user_id, thought_id):
+    async with aiosqlite.connect("thoughts.db") as db:
+        await db.execute("DELETE FROM thoughts WHERE id = ? AND user_id = ?", (thought_id, user_id))
+        await db.commit()
+
+📁 Обновление main.py
+
+🔹 Добавь состояния FSM
+
+class ManageThoughts(StatesGroup):
+    choosing_sort = State()
+    choosing_delete = State()
+
+🔹 Просмотр и сортировка мыслей
+
+@dp.message_handler(lambda m: m.text == "📜 Мои мысли")
+async def choose_sorting(message: types.Message):
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+    kb.add("🕓 По дате", "🔠 По теме", "🔙 Назад")
+    await message.answer("Как отсортировать твои мысли?", reply_markup=kb)
+    await ManageThoughts.choosing_sort.set()
+
+@dp.message_handler(state=ManageThoughts.choosing_sort)
+async def show_thoughts(message: types.Message, state: FSMContext):
+    if message.text == "🔙 Назад":
+        await message.answer("Главное меню", reply_markup=main_menu())
+        return await state.finish()
+
+    sort = "date_desc"
+    if message.text == "🕓 По дате":
+        sort = "date_desc"
+    elif message.text == "🔠 По теме":
+        sort = "topic"
+
+    thoughts = await db.get_user_thoughts(message.from_user.id, sort)
+    if not thoughts:
+        await message.answer("Ты пока ничего не писал.")
+        await state.finish()
+        return
+
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for t in thoughts[:10]:
+        short = (t[1][:40] + "...") if len(t[1]) > 40 else t[1]
+        kb.add(f"🗑 Удалить {t[0]} — {short}")
+    kb.add("🔙 Назад")
+
+    await state.update_data(thoughts=thoughts)
+    await message.answer("Вот твои мысли:\n(можешь удалить любую)", reply_markup=kb)
+    await ManageThoughts.choosing_delete.set()
+
+🔹 Удаление мысли
+
+@dp.message_handler(state=ManageThoughts.choosing_delete)
+async def delete_selected(message: types.Message, state: FSMContext):
+    if message.text == "🔙 Назад":
+        await message.answer("Главное меню", reply_markup=main_menu())
+        return await state.finish()
+
+    if message.text.startswith("🗑 Удалить "):
+        try:
+            thought_id = int(message.text.split()[2])
+            await db.delete_thought(message.from_user.id, thought_id)
+            await message.answer("Мысль удалена ✅", reply_markup=main_menu())
+            return await state.finish()
+        except:
+            await message.answer("Ошибка при удалении.")
+            return
+    else:
+        await message.answer("Пожалуйста, выбери мысль для удаления или нажми 'Назад'.")
+
+🔹 Обнови главное меню (если ещё нет)
+
+def main_menu():
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    kb.add("📝 Поговорить", "📜 Мои мысли")
+    kb.add("💬 Что мне сказали")
+    return kb
+
+✅ Результат
+
+Теперь пользователь может:
+	•	Нажать «📜 Мои мысли»
+	•	Выбрать сортировку (по дате или теме)
+	•	Удалить любую мысль по кнопке 🗑 Удалить {ID}
+
+Готово. Дальше можем сделать:
+	•	🔍 Поиск по ключевым словам
+	•	🧑‍🤝‍🧑 Анонимные ники
+	•	📊 Статистику мыслей
+	•	⏰ Напоминания «Пора поговорить»
+
+Пиши, что хочешь — сделаю сразу полный рабочий код.
