@@ -88,12 +88,23 @@ async def receive_support(message, state: FSMContext):
     thought_id = data.get("current_thought_id")
     author_id = await db.get_thought_author(thought_id)
 
+    # Сохраняем поддержку
+    await db.save_support(thought_id, message.from_user.id, message.text)
+
+    # Подсчитываем общее количество поддержек
+    support_count = await db.count_supports(thought_id)
+
     if author_id:
         try:
             await bot.send_message(
                 author_id,
-                f"🌟 Кто-то поддержал твою мысль и написал:\n\n\"{message.text}\""
+                f"🌟 Кто-то поддержал твою мысль:\n\n\"{message.text}\""
             )
+            if support_count in [3, 5, 10]:  # можно расширить список порогов
+                await bot.send_message(
+                    author_id,
+                    f"🧡 Твою мысль уже поддержали {support_count} раз(а).\nТы точно не один."
+                )
         except:
             pass
 

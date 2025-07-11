@@ -13,14 +13,21 @@ async def init_db():
                 timestamp TEXT DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS supports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thought_id INTEGER,
+                supporter_id INTEGER,
+                text TEXT,
+                timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
         await db.commit()
-
 
 async def save_thought(user_id, text):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("INSERT INTO thoughts (user_id, text) VALUES (?, ?);", (user_id, text))
         await db.commit()
-
 
 async def get_random_thought():
     async with aiosqlite.connect(DB_PATH) as db:
@@ -28,9 +35,25 @@ async def get_random_thought():
             row = await cursor.fetchone()
             return row if row else None
 
-
 async def get_thought_author(thought_id):
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT user_id FROM thoughts WHERE id = ?;", (thought_id,)) as cursor:
             row = await cursor.fetchone()
             return row[0] if row else None
+
+async def save_support(thought_id, supporter_id, text):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT INTO supports (thought_id, supporter_id, text) VALUES (?, ?, ?)",
+            (thought_id, supporter_id, text)
+        )
+        await db.commit()
+
+async def count_supports(thought_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT COUNT(*) FROM supports WHERE thought_id = ?",
+            (thought_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            return row[0] if row else 0
