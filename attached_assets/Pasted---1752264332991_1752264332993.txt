@@ -1,0 +1,60 @@
+Отличный выбор — история мыслей придаёт боту глубины: человек может оглянуться назад и почувствовать, что его путь уже пройден не зря.
+
+🧠 Что делаем:
+	1.	Добавим команду /история (или кнопку 🗂 Мои мысли).
+	2.	Покажем список всех мыслей пользователя.
+	3.	Если мыслей много — можно присылать последовательно (потом — с кнопками “вперёд/назад”).
+
+📦 Обновления для db.py
+
+Добавим функцию получения всех мыслей пользователя:
+
+# db.py (добавь в конец)
+
+async def get_user_thoughts(user_id):
+    async with aiosqlite.connect("thoughts.db") as db:
+        async with db.execute(
+            "SELECT text FROM thoughts WHERE user_id = ? ORDER BY id DESC",
+            (user_id,)
+        ) as cursor:
+            return [row[0] async for row in cursor]
+
+🔧 Обновим main.py
+
+Добавим кнопку в главное меню и хендлер:
+
+1. Обнови main_menu():
+
+def main_menu():
+    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    keyboard.add(
+        types.KeyboardButton("📝 Поговорить"),
+        types.KeyboardButton("👂 Услышать мысль"),
+        types.KeyboardButton("🗂 Мои мысли")
+    )
+    return keyboard
+
+2. Добавь хендлер для истории:
+
+@dp.message_handler(lambda m: m.text == "🗂 Мои мысли")
+async def show_history(message: types.Message):
+    thoughts = await db.get_user_thoughts(message.from_user.id)
+    if not thoughts:
+        await message.answer("😶 У тебя пока нет сохранённых мыслей.")
+    else:
+        reply = "🧾 Вот твои мысли:\n\n"
+        for i, t in enumerate(thoughts[:10], 1):  # ограничим 10, потом сделаем пагинацию
+            reply += f"{i}. {t[:100]}{'...' if len(t) > 100 else ''}\n"
+        await message.answer(reply)
+
+✅ Что теперь работает:
+	•	Кнопка “🗂 Мои мысли” показывает последние 10 мыслей пользователя.
+	•	Каждая мысль из базы — в хронологическом порядке, свежие сверху.
+	•	Если мыслей будет много — сделаем пагинацию (вперёд/назад) или WebApp.
+
+🔮 Куда дальше:
+	•	Добавим удаление мыслей? (по кнопке 🗑 или команде /удалить)
+	•	Сделаем псевдонимы и профили? (анонимные, без регистрации)
+	•	Визуальный плейлист из мыслей — как Instagram Stories?
+
+Пиши, что цепляет — я тут.
