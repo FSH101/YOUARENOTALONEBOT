@@ -60,21 +60,31 @@ async def count_supports(thought_id):
             row = await cursor.fetchone()
             return row[0] if row else 0
 
-async def get_user_thoughts(user_id):
+async def get_user_thoughts(user_id, sort_by="date_desc"):
+    query = "SELECT id, text, topic, timestamp FROM thoughts WHERE user_id = ?"
+    if sort_by == "date_asc":
+        query += " ORDER BY timestamp ASC"
+    elif sort_by == "topic":
+        query += " ORDER BY topic ASC, timestamp DESC"
+    else:
+        query += " ORDER BY timestamp DESC"
+
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute(
-            "SELECT text FROM thoughts WHERE user_id = ? ORDER BY id DESC",
-            (user_id,)
-        ) as cursor:
-            return [row[0] async for row in cursor]
+        async with db.execute(query, (user_id,)) as cursor:
+            return await cursor.fetchall()
+
+async def delete_thought(user_id, thought_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM thoughts WHERE id = ? AND user_id = ?", (thought_id, user_id))
+        await db.commit()
 
 async def get_support_replies(user_id):
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("""
-            SELECT t2.text
-            FROM thoughts t1
-            JOIN thoughts t2 ON t2.reply_to = t1.id
-            WHERE t1.user_id = ?
-            ORDER BY t2.timestamp DESC
+            SELECT s.text
+            FROM thoughts t
+            JOIN supports s ON s.thought_id = t.id
+            WHERE t.user_id = ?
+            ORDER BY s.timestamp DESC
         """, (user_id,)) as cursor:
             return [row[0] async for row in cursor]

@@ -20,6 +20,10 @@ class Form(StatesGroup):
     writing_thought = State()
     writing_support = State()
 
+class ManageThoughts(StatesGroup):
+    choosing_sort = State()
+    choosing_delete = State()
+
 # User data storage
 user_data = {}
 
@@ -101,15 +105,81 @@ async def button_hear(message, state: FSMContext):
         await message.answer("😔 Пока мыслей нет. Напиши свою первым!", reply_markup=main_menu())
 
 @dp.message(F.text == "🗂 Мои мысли")
-async def show_history(message):
-    thoughts = await db.get_user_thoughts(message.from_user.id)
+async def choose_sorting(message, state: FSMContext):
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="🕓 По дате"), KeyboardButton(text="🔠 По теме")],
+            [KeyboardButton(text="🔙 Назад")]
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True
+    )
+    await message.answer("Как отсортировать твои мысли?", reply_markup=keyboard)
+    await state.set_state(ManageThoughts.choosing_sort)
+
+@dp.message(ManageThoughts.choosing_sort)
+async def show_thoughts(message, state: FSMContext):
+    if message.text == "🔙 Назад":
+        await message.answer("Главное меню", reply_markup=main_menu())
+        await state.clear()
+        return
+
+    sort = "date_desc"
+    if message.text == "🕓 По дате":
+        sort = "date_desc"
+    elif message.text == "🔠 По теме":
+        sort = "topic"
+
+    thoughts = await db.get_user_thoughts(message.from_user.id, sort)
     if not thoughts:
-        await message.answer("😶 У тебя пока нет сохранённых мыслей.", reply_markup=main_menu())
+        await message.answer("😶 Ты пока ничего не писал.", reply_markup=main_menu())
+        await state.clear()
+        return
+
+    # Создаем клавиатуру с мыслями для удаления
+    buttons = []
+    for t in thoughts[:10]:  # ограничим 10 мыслей
+        short = (t[1][:40] + "...") if len(t[1]) > 40 else t[1]
+        topic_emoji = t[2] if t[2] else "💭"
+        buttons.append([KeyboardButton(text=f"🗑 Удалить {t[0]} — {topic_emoji} {short}")])
+    
+    buttons.append([KeyboardButton(text="🔙 Назад")])
+    
+    keyboard = ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
+
+    reply = "🧾 Вот твои мысли:\n\n"
+    for i, t in enumerate(thoughts[:10], 1):
+        topic_text = f" [{t[2]}]" if t[2] else ""
+        reply += f"{i}.{topic_text} {t[1][:100]}{'...' if len(t[1]) > 100 else ''}\n\n"
+    
+    reply += "Можешь удалить любую:"
+
+    await state.update_data(thoughts=thoughts)
+    await message.answer(reply, reply_markup=keyboard)
+    await state.set_state(ManageThoughts.choosing_delete)
+
+@dp.message(ManageThoughts.choosing_delete)
+async def delete_selected(message, state: FSMContext):
+    if message.text == "🔙 Назад":
+        await message.answer("Главное меню", reply_markup=main_menu())
+        await state.clear()
+        return
+
+    if message.text.startswith("🗑 Удалить "):
+        try:
+            # Извлекаем ID из текста кнопки
+            parts = message.text.split()
+            thought_id = int(parts[2])
+            await db.delete_thought(message.from_user.id, thought_id)
+            await message.answer("✅ Мысль удалена", reply_markup=main_menu())
+            await state.clear()
+            return
+        except (ValueError, IndexError):
+            await message.answer("❌ Ошибка при удалении.", reply_markup=main_menu())
+            await state.clear()
+            return
     else:
-        reply = "🧾 Вот твои мысли:\n\n"
-        for i, t in enumerate(thoughts[:10], 1):  # ограничим 10, потом сделаем пагинацию
-            reply += f"{i}. {t[:100]}{'...' if len(t) > 100 else ''}\n\n"
-        await message.answer(reply, reply_markup=main_menu())
+        await message.answer("Пожалуйста, выбери мысль для удаления или нажми 'Назад'.")
 
 @dp.message(F.text == "💬 Что мне сказали")
 async def show_support_replies(message):
