@@ -1,5 +1,5 @@
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, types
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -24,13 +24,11 @@ user_data = {}
 
 # === Главное меню ===
 def main_menu():
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📝 Поговорить")],
-            [KeyboardButton(text="👂 Услышать мысль")],
-            [KeyboardButton(text="🗂 Мои мысли")]
-        ],
-        resize_keyboard=True
+    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    keyboard.add(
+        types.KeyboardButton("📝 Поговорить"),
+        types.KeyboardButton("👂 Услышать мысль"),
+        types.KeyboardButton("🗂 Мои мысли")
     )
     return keyboard
 
