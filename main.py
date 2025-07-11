@@ -16,6 +16,7 @@ dp = Dispatcher(storage=storage)
 
 # === FSM состояния ===
 class Form(StatesGroup):
+    choosing_topic = State()
     writing_thought = State()
     writing_support = State()
 
@@ -28,7 +29,8 @@ def main_menu():
         keyboard=[
             [KeyboardButton(text="📝 Поговорить")],
             [KeyboardButton(text="👂 Услышать мысль")],
-            [KeyboardButton(text="🗂 Мои мысли")]
+            [KeyboardButton(text="🗂 Мои мысли")],
+            [KeyboardButton(text="💬 Что мне сказали")]
         ],
         resize_keyboard=True
     )
@@ -44,12 +46,35 @@ async def start(message):
 
 @dp.message(F.text == "📝 Поговорить")
 async def button_talk(message, state: FSMContext):
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="💔 Любовь"), KeyboardButton(text="🌫 Потеря")],
+            [KeyboardButton(text="😔 Одиночество"), KeyboardButton(text="🌱 Надежда")],
+            [KeyboardButton(text="🌪 Тревога"), KeyboardButton(text="🕳 Депрессия")]
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True
+    )
+    await state.set_state(Form.choosing_topic)
+    await message.answer("О чём ты хочешь поговорить?", reply_markup=keyboard)
+
+@dp.message(Form.choosing_topic)
+async def choose_topic(message, state: FSMContext):
+    await state.update_data(topic=message.text)
+    await message.answer("✍️ Напиши свою мысль:", reply_markup=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="🏠 Главное меню")]], resize_keyboard=True))
     await state.set_state(Form.writing_thought)
-    await message.answer("✍️ Напиши свою мысль. Когда пришлёшь — я покажу тебе чужую.")
 
 @dp.message(Form.writing_thought)
 async def handle_thought(message, state: FSMContext):
-    await db.save_thought(message.from_user.id, message.text)
+    if message.text == "🏠 Главное меню":
+        await state.clear()
+        await message.answer("Главное меню", reply_markup=main_menu())
+        return
+    
+    data = await state.get_data()
+    topic = data.get("topic")
+    
+    await db.save_thought(message.from_user.id, message.text, topic)
     result = await db.get_random_thought()
     if result:
         thought_id, thought_text = result
@@ -84,6 +109,17 @@ async def show_history(message):
         reply = "🧾 Вот твои мысли:\n\n"
         for i, t in enumerate(thoughts[:10], 1):  # ограничим 10, потом сделаем пагинацию
             reply += f"{i}. {t[:100]}{'...' if len(t) > 100 else ''}\n\n"
+        await message.answer(reply, reply_markup=main_menu())
+
+@dp.message(F.text == "💬 Что мне сказали")
+async def show_support_replies(message):
+    replies = await db.get_support_replies(message.from_user.id)
+    if not replies:
+        await message.answer("😶 Ты ещё не получил ответов.", reply_markup=main_menu())
+    else:
+        reply = "🗣 Вот что тебе сказали:\n\n"
+        for i, r in enumerate(replies[:10], 1):
+            reply += f"{i}. {r[:100]}{'...' if len(r) > 100 else ''}\n\n"
         await message.answer(reply, reply_markup=main_menu())
 
 @dp.callback_query(F.data.startswith("support_"))

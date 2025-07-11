@@ -10,6 +10,8 @@ async def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER,
                 text TEXT NOT NULL,
+                topic TEXT,
+                reply_to INTEGER,
                 timestamp TEXT DEFAULT CURRENT_TIMESTAMP
             );
         """)
@@ -24,9 +26,9 @@ async def init_db():
         """)
         await db.commit()
 
-async def save_thought(user_id, text):
+async def save_thought(user_id, text, topic=None, reply_to=None):
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO thoughts (user_id, text) VALUES (?, ?);", (user_id, text))
+        await db.execute("INSERT INTO thoughts (user_id, text, topic, reply_to) VALUES (?, ?, ?, ?);", (user_id, text, topic, reply_to))
         await db.commit()
 
 async def get_random_thought():
@@ -64,4 +66,15 @@ async def get_user_thoughts(user_id):
             "SELECT text FROM thoughts WHERE user_id = ? ORDER BY id DESC",
             (user_id,)
         ) as cursor:
+            return [row[0] async for row in cursor]
+
+async def get_support_replies(user_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("""
+            SELECT t2.text
+            FROM thoughts t1
+            JOIN thoughts t2 ON t2.reply_to = t1.id
+            WHERE t1.user_id = ?
+            ORDER BY t2.timestamp DESC
+        """, (user_id,)) as cursor:
             return [row[0] async for row in cursor]
