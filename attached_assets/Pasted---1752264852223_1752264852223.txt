@@ -1,0 +1,139 @@
+Отлично, начинаем с тем мысли (теги) и истории полученной поддержки. Сделаем всё по шагам — готовый рабочий код.
+
+🔹 Часть 1: Темы/теги при отправке мысли
+
+✅ Что будет:
+	•	После “📝 Поговорить” — бот предложит выбрать тему.
+	•	Потом только запрашивает текст мысли.
+	•	Мы сохраняем и тему, и текст в базу.
+
+🧠 Шаг 1. Обновим базу данных
+
+Добавим колонку topic в таблицу thoughts.
+
+Если уже есть база:
+
+sqlite3 thoughts.db
+
+ALTER TABLE thoughts ADD COLUMN topic TEXT;
+
+Если хочешь пересоздать с нуля:
+
+# db.py
+async def init_db():
+    async with aiosqlite.connect("thoughts.db") as db:
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS thoughts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                text TEXT,
+                topic TEXT,
+                reply_to INTEGER,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.commit()
+
+🧩 Шаг 2. Обновим FSM и хендлеры в main.py
+
+from aiogram.dispatcher import FSMContext
+from aiogram.dispatcher.filters.state import State, StatesGroup
+
+class ThoughtForm(StatesGroup):
+    choosing_topic = State()
+    entering_thought = State()
+
+🧷 Шаг 3. Запуск мыслительного процесса
+
+@dp.message_handler(lambda m: m.text == "📝 Поговорить")
+async def start_thought(message: types.Message):
+    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+    keyboard.add("💔 Любовь", "🌫 Потеря", "😔 Одиночество")
+    keyboard.add("🌱 Надежда", "🌪 Тревога", "🕳 Депрессия")
+    await message.answer("О чём ты хочешь поговорить?", reply_markup=keyboard)
+    await ThoughtForm.choosing_topic.set()
+
+🎯 Шаг 4. Обработка выбора темы
+
+@dp.message_handler(state=ThoughtForm.choosing_topic)
+async def choose_topic(message: types.Message, state: FSMContext):
+    await state.update_data(topic=message.text)
+    await message.answer("Напиши свою мысль", reply_markup=types.ReplyKeyboardRemove())
+    await ThoughtForm.entering_thought.set()
+
+✍️ Шаг 5. Получаем и сохраняем мысль
+
+@dp.message_handler(state=ThoughtForm.entering_thought)
+async def receive_thought(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    topic = data.get("topic")
+    text = message.text
+
+    await db.save_thought(message.from_user.id, text, topic)
+
+    await message.answer("Твоя мысль сохранена. Спасибо, что поделился 🙏", reply_markup=main_menu())
+    await state.finish()
+
+🧠 save_thought в db.py
+
+Обнови или создай:
+
+async def save_thought(user_id, text, topic=None, reply_to=None):
+    async with aiosqlite.connect("thoughts.db") as db:
+        await db.execute(
+            "INSERT INTO thoughts (user_id, text, topic, reply_to) VALUES (?, ?, ?, ?)",
+            (user_id, text, topic, reply_to)
+        )
+        await db.commit()
+
+✅ Часть 1 — Готово!
+
+Теперь мысли сохраняются с темой, и у пользователя есть выбор.
+
+🔹 Часть 2: История полученной поддержки
+
+После того как пользователь поддержал чью-то мысль, другой человек видит это как ответ. Мы это уже сохраняем — теперь просто добавим просмотр:
+
+🗂 В db.py — новая функция:
+
+async def get_support_replies(user_id):
+    async with aiosqlite.connect("thoughts.db") as db:
+        async with db.execute("""
+            SELECT t2.text
+            FROM thoughts t1
+            JOIN thoughts t2 ON t2.reply_to = t1.id
+            WHERE t1.user_id = ?
+            ORDER BY t2.created_at DESC
+        """, (user_id,)) as cursor:
+            return [row[0] async for row in cursor]
+
+💬 В main.py — хендлер
+
+Добавим кнопку в главное меню:
+
+keyboard.add(types.KeyboardButton("💬 Что мне сказали"))
+
+И хендлер:
+
+@dp.message_handler(lambda m: m.text == "💬 Что мне сказали")
+async def show_support_replies(message: types.Message):
+    replies = await db.get_support_replies(message.from_user.id)
+    if not replies:
+        await message.answer("Ты ещё не получил ответов 😶")
+    else:
+        text = "🗣 Вот что тебе сказали:\n\n"
+        for i, r in enumerate(replies[:10], 1):
+            text += f"{i}. {r[:100]}{'...' if len(r) > 100 else ''}\n"
+        await message.answer(text)
+
+✅ Готово!
+
+🔹 При отправке мысли — теперь выбирается тема.
+🔹 В главном меню доступна команда “Что мне сказали”.
+
+🚀 Что дальше?
+	•	Хочешь сделать сортировку по темам? (например, “Услышать мысль про любовь”)
+	•	Или удаление своей мысли?
+	•	Или внедрим псевдонимы и “ответы от Северного света”?
+
+Выбирай направление — и двинем сразу.
