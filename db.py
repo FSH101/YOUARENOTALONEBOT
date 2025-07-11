@@ -5,23 +5,28 @@ DB_PATH = "thoughts.db"
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
+        # Удаляем старые таблицы и создаем новые с правильной структурой
+        await db.execute("DROP TABLE IF EXISTS thoughts;")
+        await db.execute("DROP TABLE IF EXISTS supports;")
+        
         await db.execute("""
-            CREATE TABLE IF NOT EXISTS thoughts (
+            CREATE TABLE thoughts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER,
+                user_id INTEGER NOT NULL,
                 text TEXT NOT NULL,
                 topic TEXT,
                 reply_to INTEGER,
-                timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         """)
         await db.execute("""
-            CREATE TABLE IF NOT EXISTS supports (
+            CREATE TABLE supports (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                thought_id INTEGER,
-                supporter_id INTEGER,
-                text TEXT,
-                timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+                thought_id INTEGER NOT NULL,
+                supporter_id INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (thought_id) REFERENCES thoughts (id)
             );
         """)
         await db.commit()
@@ -61,13 +66,13 @@ async def count_supports(thought_id):
             return row[0] if row else 0
 
 async def get_user_thoughts(user_id, sort_by="date_desc"):
-    query = "SELECT id, text, topic, timestamp FROM thoughts WHERE user_id = ?"
+    query = "SELECT id, text, topic, created_at FROM thoughts WHERE user_id = ?"
     if sort_by == "date_asc":
-        query += " ORDER BY timestamp ASC"
+        query += " ORDER BY created_at ASC"
     elif sort_by == "topic":
-        query += " ORDER BY topic ASC, timestamp DESC"
+        query += " ORDER BY topic ASC, created_at DESC"
     else:
-        query += " ORDER BY timestamp DESC"
+        query += " ORDER BY created_at DESC"
 
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute(query, (user_id,)) as cursor:
@@ -85,6 +90,6 @@ async def get_support_replies(user_id):
             FROM thoughts t
             JOIN supports s ON s.thought_id = t.id
             WHERE t.user_id = ?
-            ORDER BY s.timestamp DESC
+            ORDER BY s.created_at DESC
         """, (user_id,)) as cursor:
             return [row[0] async for row in cursor]
