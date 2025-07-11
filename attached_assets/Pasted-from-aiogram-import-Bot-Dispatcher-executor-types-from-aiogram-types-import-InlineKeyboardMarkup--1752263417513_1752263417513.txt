@@ -1,0 +1,97 @@
+from aiogram import Bot, Dispatcher, executor, types
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+import asyncio
+import os
+import db
+
+TOKEN = os.getenv("BOT_TOKEN")
+bot = Bot(token=TOKEN)
+dp = Dispatcher(bot)
+
+# === Главное меню ===
+def main_menu():
+    keyboard = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    buttons = [
+        types.KeyboardButton("📝 Поговорить"),
+        types.KeyboardButton("👂 Услышать мысль")
+    ]
+    keyboard.add(*buttons)
+    return keyboard
+
+
+@dp.message_handler(commands=['start'])
+async def start(message: types.Message):
+    await message.answer(
+        "👋 Привет. Это бот *Ты не один*.\nЗдесь ты можешь делиться мыслями и читать чужие — абсолютно анонимно.",
+        reply_markup=main_menu(),
+        parse_mode="Markdown"
+    )
+
+
+@dp.message_handler(lambda m: m.text == "📝 Поговорить")
+async def button_talk(message: types.Message):
+    await message.answer("✍️ Напиши свою мысль. Когда пришлёшь — я покажу тебе чужую.")
+
+    @dp.message_handler()
+    async def receive_thought(msg: types.Message):
+        if msg.from_user.id == message.from_user.id:
+            await db.save_thought(msg.from_user.id, msg.text)
+            result = await db.get_random_thought()
+            if result:
+                thought_id, thought_text = result
+                keyboard = InlineKeyboardMarkup().add(
+                    InlineKeyboardButton("❤️ Поддержать", callback_data=f"support_{thought_id}")
+                )
+                await msg.answer(f"🫂 Мысль другого человека:\n\n\"{thought_text}\"", reply_markup=keyboard)
+            else:
+                await msg.answer("Пока мыслей нет. Ты стал первым 💬", reply_markup=main_menu())
+
+            dp.message_handlers.unregister(receive_thought)
+
+
+@dp.message_handler(lambda m: m.text == "👂 Услышать мысль")
+async def button_hear(message: types.Message):
+    result = await db.get_random_thought()
+    if result:
+        thought_id, thought_text = result
+        keyboard = InlineKeyboardMarkup().add(
+            InlineKeyboardButton("❤️ Поддержать", callback_data=f"support_{thought_id}")
+        )
+        await message.answer(f"🎧 Мысль кого-то:\n\n\"{thought_text}\"", reply_markup=keyboard)
+    else:
+        await message.answer("😔 Пока мыслей нет. Напиши свою первым!", reply_markup=main_menu())
+
+
+# === ОБРАБОТКА ПОДДЕРЖКИ ===
+@dp.callback_query_handler(lambda c: c.data.startswith("support_"))
+async def support_thought(callback: types.CallbackQuery):
+    thought_id = int(callback.data.split("_")[1])
+    await callback.message.answer("💌 Напиши слова поддержки. Я передам автору мысли.")
+
+    @dp.message_handler()
+    async def receive_support(msg: types.Message):
+        if msg.from_user.id == callback.from_user.id:
+            author_id = await db.get_thought_author(thought_id)
+            if author_id:
+                try:
+                    await bot.send_message(author_id, f"🌟 Кто-то поддержал твою мысль и написал:\n\n\"{msg.text}\"")
+                except:
+                    pass  # юзер мог заблокировать бота
+            await msg.answer("✅ Поддержка отправлена!", reply_markup=main_menu())
+            dp.message_handlers.unregister(receive_support)
+
+
+@dp.message_handler()
+async def fallback(message: types.Message):
+    await message.answer(
+        "🤔 Я тебя не понял. Выбери действие ниже:",
+        reply_markup=main_menu()
+    )
+
+
+async def on_startup(_):
+    await db.init_db()
+
+
+if __name__ == '__main__':
+    executor.start_polling(dp, skip_updates=True, on_startup=on_startup)
