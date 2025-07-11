@@ -1,7 +1,7 @@
     from aiogram import Bot, Dispatcher, executor, types
-    import asyncio
-    import os
-    import db
+import asyncio
+import os
+import db
 
     TOKEN = os.getenv("BOT_TOKEN")
     bot = Bot(token=TOKEN)
