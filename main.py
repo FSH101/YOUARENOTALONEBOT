@@ -27,7 +27,8 @@ def main_menu():
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="📝 Поговорить")],
-            [KeyboardButton(text="👂 Услышать мысль")]
+            [KeyboardButton(text="👂 Услышать мысль")],
+            [KeyboardButton(text="🗂 Мои мысли")]
         ],
         resize_keyboard=True
     )
@@ -73,6 +74,17 @@ async def button_hear(message, state: FSMContext):
         await message.answer(f"🎧 Мысль кого-то:\n\n\"{thought_text}\"", reply_markup=keyboard)
     else:
         await message.answer("😔 Пока мыслей нет. Напиши свою первым!", reply_markup=main_menu())
+
+@dp.message(F.text == "🗂 Мои мысли")
+async def show_history(message):
+    thoughts = await db.get_user_thoughts(message.from_user.id)
+    if not thoughts:
+        await message.answer("😶 У тебя пока нет сохранённых мыслей.", reply_markup=main_menu())
+    else:
+        reply = "🧾 Вот твои мысли:\n\n"
+        for i, t in enumerate(thoughts[:10], 1):  # ограничим 10, потом сделаем пагинацию
+            reply += f"{i}. {t[:100]}{'...' if len(t) > 100 else ''}\n\n"
+        await message.answer(reply, reply_markup=main_menu())
 
 @dp.callback_query(F.data.startswith("support_"))
 async def support_thought(callback, state: FSMContext):

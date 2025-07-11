@@ -57,3 +57,11 @@ async def count_supports(thought_id):
         ) as cursor:
             row = await cursor.fetchone()
             return row[0] if row else 0
+
+async def get_user_thoughts(user_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT text FROM thoughts WHERE user_id = ? ORDER BY id DESC",
+            (user_id,)
+        ) as cursor:
+            return [row[0] async for row in cursor]
