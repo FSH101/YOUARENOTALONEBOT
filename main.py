@@ -1,244 +1,403 @@
+from __future__ import annotations
 
-from aiogram import Bot, Dispatcher, F, types
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.filters import Command
+import asyncio
+import logging
+import os
+from typing import Sequence
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.enums import ParseMode
+from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-import asyncio
-import os
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.utils.keyboard import ReplyKeyboardBuilder
+
 import db
 
-TOKEN = os.getenv("BOT_TOKEN")
-bot = Bot(token=TOKEN)
-storage = MemoryStorage()
-dp = Dispatcher(storage=storage)
 
-# === FSM состояния ===
+logging.basicConfig(level=logging.INFO)
+
+
+class Buttons:
+    TALK = "📝 Поговорить"
+    HEAR = "👂 Услышать мысль"
+    MY_THOUGHTS = "🗂 Мои мысли"
+    SUPPORTS = "💬 Что мне сказали"
+    MAIN_MENU = "🏠 Главное меню"
+    BACK = "🔙 Назад"
+    SORT_DATE = "🕓 По дате"
+    SORT_TOPIC = "🔠 По теме"
+
+
+TOPIC_CHOICES: tuple[str, ...] = (
+    "💔 Любовь",
+    "🌫 Потеря",
+    "😔 Одиночество",
+    "🌱 Надежда",
+    "🌪 Тревога",
+    "🕳 Депрессия",
+)
+
+
+def _build_reply_keyboard(
+    rows: Sequence[Sequence[str]], *, one_time: bool = False
+) -> ReplyKeyboardMarkup:
+    builder = ReplyKeyboardBuilder()
+    for row in rows:
+        builder.row(*(KeyboardButton(text=label) for label in row))
+    return builder.as_markup(resize_keyboard=True, one_time_keyboard=one_time)
+
+
+def _support_keyboard(thought_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="❤️ Поддержать", callback_data=f"support:{thought_id}")]
+        ]
+    )
+
+
+MAIN_MENU_KEYBOARD = _build_reply_keyboard(
+    [
+        [Buttons.TALK],
+        [Buttons.HEAR],
+        [Buttons.MY_THOUGHTS],
+        [Buttons.SUPPORTS],
+    ]
+)
+TOPICS_KEYBOARD = _build_reply_keyboard(
+    [
+        [TOPIC_CHOICES[0], TOPIC_CHOICES[1]],
+        [TOPIC_CHOICES[2], TOPIC_CHOICES[3]],
+        [TOPIC_CHOICES[4], TOPIC_CHOICES[5]],
+    ],
+    one_time=True,
+)
+CANCEL_KEYBOARD = _build_reply_keyboard([[Buttons.MAIN_MENU]])
+SORT_KEYBOARD = _build_reply_keyboard(
+    [
+        [Buttons.SORT_DATE, Buttons.SORT_TOPIC],
+        [Buttons.BACK],
+    ],
+    one_time=True,
+)
+
+
 class Form(StatesGroup):
     choosing_topic = State()
     writing_thought = State()
     writing_support = State()
 
+
 class ManageThoughts(StatesGroup):
     choosing_sort = State()
     choosing_delete = State()
 
-# User data storage
-user_data = {}
 
-# === Главное меню ===
-def main_menu():
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📝 Поговорить")],
-            [KeyboardButton(text="👂 Услышать мысль")],
-            [KeyboardButton(text="🗂 Мои мысли")],
-            [KeyboardButton(text="💬 Что мне сказали")]
-        ],
-        resize_keyboard=True
+TOKEN = os.getenv("BOT_TOKEN")
+if not TOKEN:
+    raise RuntimeError("BOT_TOKEN environment variable is not set.")
+
+bot = Bot(token=TOKEN)
+storage = MemoryStorage()
+dp = Dispatcher(storage=storage)
+
+
+async def send_main_menu(message: Message, text: str) -> None:
+    await message.answer(text, reply_markup=MAIN_MENU_KEYBOARD)
+
+
+async def send_random_thought(
+    message: Message,
+    *,
+    intro_text: str,
+    exclude_user_id: int | None = None,
+) -> bool:
+    thought = await db.get_random_thought(exclude_user_id=exclude_user_id)
+    if not thought:
+        return False
+
+    thought_id, thought_text = thought
+    await message.answer(
+        f"{intro_text}\n\n\"{thought_text}\"",
+        reply_markup=_support_keyboard(thought_id),
     )
-    return keyboard
+    return True
 
-@dp.message(Command("start"))
-async def start(message):
+
+@dp.message(CommandStart())
+async def command_start(message: Message, state: FSMContext) -> None:
+    await state.clear()
     await message.answer(
         "👋 Привет. Это бот *Ты не один*.\nЗдесь ты можешь делиться мыслями и читать чужие — абсолютно анонимно.",
-        reply_markup=main_menu(),
-        parse_mode="Markdown"
+        reply_markup=MAIN_MENU_KEYBOARD,
+        parse_mode=ParseMode.MARKDOWN,
     )
 
-@dp.message(F.text == "📝 Поговорить")
-async def button_talk(message, state: FSMContext):
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="💔 Любовь"), KeyboardButton(text="🌫 Потеря")],
-            [KeyboardButton(text="😔 Одиночество"), KeyboardButton(text="🌱 Надежда")],
-            [KeyboardButton(text="🌪 Тревога"), KeyboardButton(text="🕳 Депрессия")]
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True
-    )
+
+@dp.message(F.text == Buttons.TALK)
+async def button_talk(message: Message, state: FSMContext) -> None:
+    await state.clear()
     await state.set_state(Form.choosing_topic)
-    await message.answer("О чём ты хочешь поговорить?", reply_markup=keyboard)
+    await message.answer("О чём ты хочешь поговорить?", reply_markup=TOPICS_KEYBOARD)
+
 
 @dp.message(Form.choosing_topic)
-async def choose_topic(message, state: FSMContext):
-    await state.update_data(topic=message.text)
-    await message.answer("✍️ Напиши свою мысль:", reply_markup=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="🏠 Главное меню")]], resize_keyboard=True))
+async def choose_topic(message: Message, state: FSMContext) -> None:
+    if message.text == Buttons.MAIN_MENU:
+        await state.clear()
+        await send_main_menu(message, "Главное меню")
+        return
+
+    topic = (message.text or "").strip()
+    if not topic:
+        await message.answer("Пожалуйста, выбери тему из списка.")
+        return
+
+    await state.update_data(topic=topic)
     await state.set_state(Form.writing_thought)
+    await message.answer("✍️ Напиши свою мысль:", reply_markup=CANCEL_KEYBOARD)
+
 
 @dp.message(Form.writing_thought)
-async def handle_thought(message, state: FSMContext):
-    if message.text == "🏠 Главное меню":
+async def handle_thought(message: Message, state: FSMContext) -> None:
+    if message.text == Buttons.MAIN_MENU:
         await state.clear()
-        await message.answer("Главное меню", reply_markup=main_menu())
+        await send_main_menu(message, "Главное меню")
         return
-    
+
+    text = (message.text or "").strip()
+    if not text:
+        await message.answer(
+            "Сообщение пустое. Напиши, что чувствуешь, или нажми \"🏠 Главное меню\".",
+            reply_markup=CANCEL_KEYBOARD,
+        )
+        return
+
     data = await state.get_data()
     topic = data.get("topic")
-    
-    await db.save_thought(message.from_user.id, message.text, topic)
-    result = await db.get_random_thought()
-    if result:
-        thought_id, thought_text = result
-        await state.update_data(current_thought_id=thought_id)
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="❤️ Поддержать", callback_data=f"support_{thought_id}")]
-        ])
-        await message.answer(f"🫂 Мысль другого человека:\n\n\"{thought_text}\"", reply_markup=keyboard)
+
+    try:
+        await db.save_thought(message.from_user.id, text, topic)
+    except Exception:
+        logging.exception("Failed to save thought")
+        await state.clear()
+        await send_main_menu(message, "😔 Не получилось сохранить мысль. Попробуй позже.")
+        return
+
+    await message.answer("Спасибо, я записал твою мысль 🙏")
+
+    has_other_thoughts = await send_random_thought(
+        message,
+        intro_text="🫂 Мысль другого человека:",
+        exclude_user_id=message.from_user.id,
+    )
+
+    if not has_other_thoughts:
+        await send_main_menu(message, "Пока мыслей нет. Ты стал первым 💬")
     else:
-        await message.answer("Пока мыслей нет. Ты стал первым 💬", reply_markup=main_menu())
+        await send_main_menu(message, "Если хочешь, возвращайся в главное меню.")
+
     await state.clear()
 
-@dp.message(F.text == "👂 Услышать мысль")
-async def button_hear(message, state: FSMContext):
-    result = await db.get_random_thought()
-    if result:
-        thought_id, thought_text = result
-        await state.update_data(current_thought_id=thought_id)
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="❤️ Поддержать", callback_data=f"support_{thought_id}")]
-        ])
-        await message.answer(f"🎧 Мысль кого-то:\n\n\"{thought_text}\"", reply_markup=keyboard)
-    else:
-        await message.answer("😔 Пока мыслей нет. Напиши свою первым!", reply_markup=main_menu())
 
-@dp.message(F.text == "🗂 Мои мысли")
-async def choose_sorting(message, state: FSMContext):
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="🕓 По дате"), KeyboardButton(text="🔠 По теме")],
-            [KeyboardButton(text="🔙 Назад")]
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True
+@dp.message(F.text == Buttons.HEAR)
+async def button_hear(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    has_thought = await send_random_thought(
+        message,
+        intro_text="🎧 Мысль кого-то:",
     )
-    await message.answer("Как отсортировать твои мысли?", reply_markup=keyboard)
+    if not has_thought:
+        await send_main_menu(message, "😔 Пока мыслей нет. Напиши свою первым!")
+
+
+@dp.message(F.text == Buttons.MY_THOUGHTS)
+async def choose_sorting(message: Message, state: FSMContext) -> None:
+    await state.clear()
     await state.set_state(ManageThoughts.choosing_sort)
+    await message.answer("Как отсортировать твои мысли?", reply_markup=SORT_KEYBOARD)
+
 
 @dp.message(ManageThoughts.choosing_sort)
-async def show_thoughts(message, state: FSMContext):
-    if message.text == "🔙 Назад":
-        await message.answer("Главное меню", reply_markup=main_menu())
+async def show_thoughts(message: Message, state: FSMContext) -> None:
+    if message.text in {Buttons.BACK, Buttons.MAIN_MENU}:
         await state.clear()
+        await send_main_menu(message, "Главное меню")
         return
 
     sort = "date_desc"
-    if message.text == "🕓 По дате":
-        sort = "date_desc"
-    elif message.text == "🔠 По теме":
+    if message.text == Buttons.SORT_TOPIC:
         sort = "topic"
+    elif message.text == Buttons.SORT_DATE:
+        sort = "date_desc"
 
     thoughts = await db.get_user_thoughts(message.from_user.id, sort)
     if not thoughts:
-        await message.answer("😶 Ты пока ничего не писал.", reply_markup=main_menu())
         await state.clear()
+        await send_main_menu(message, "😶 Ты пока ничего не писал.")
         return
 
-    # Создаем клавиатуру с мыслями для удаления
-    buttons = []
-    for t in thoughts[:10]:  # ограничим 10 мыслей
-        short = (t[1][:40] + "...") if len(t[1]) > 40 else t[1]
-        topic_emoji = t[2] if t[2] else "💭"
-        buttons.append([KeyboardButton(text=f"🗑 Удалить {t[0]} — {topic_emoji} {short}")])
-    
-    buttons.append([KeyboardButton(text="🔙 Назад")])
-    
-    keyboard = ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
+    builder = ReplyKeyboardBuilder()
+    for thought_id, text, topic, _ in thoughts[:10]:
+        short = (text[:40] + "…") if len(text) > 40 else text
+        topic_label = topic if topic else "💭"
+        builder.row(
+            KeyboardButton(text=f"🗑 Удалить {thought_id} — {topic_label} {short}")
+        )
+    builder.row(KeyboardButton(text=Buttons.BACK))
 
-    reply = "🧾 Вот твои мысли:\n\n"
-    for i, t in enumerate(thoughts[:10], 1):
-        topic_text = f" [{t[2]}]" if t[2] else ""
-        reply += f"{i}.{topic_text} {t[1][:100]}{'...' if len(t[1]) > 100 else ''}\n\n"
-    
-    reply += "Можешь удалить любую:"
+    reply_lines = ["🧾 Вот твои мысли:\n"]
+    for index, (_, text, topic, _) in enumerate(thoughts[:10], start=1):
+        topic_text = f" [{topic}]" if topic else ""
+        preview = f"{text[:100]}…" if len(text) > 100 else text
+        reply_lines.append(f"{index}.{topic_text} {preview}")
+    reply_lines.append("\nМожешь удалить любую.")
 
     await state.update_data(thoughts=thoughts)
-    await message.answer(reply, reply_markup=keyboard)
+    await message.answer(
+        "\n".join(reply_lines),
+        reply_markup=builder.as_markup(resize_keyboard=True),
+    )
     await state.set_state(ManageThoughts.choosing_delete)
 
+
 @dp.message(ManageThoughts.choosing_delete)
-async def delete_selected(message, state: FSMContext):
-    if message.text == "🔙 Назад":
-        await message.answer("Главное меню", reply_markup=main_menu())
+async def delete_selected(message: Message, state: FSMContext) -> None:
+    if message.text in {Buttons.BACK, Buttons.MAIN_MENU}:
         await state.clear()
+        await send_main_menu(message, "Главное меню")
         return
 
-    if message.text.startswith("🗑 Удалить "):
-        try:
-            # Извлекаем ID из текста кнопки
-            parts = message.text.split()
-            thought_id = int(parts[2])
-            await db.delete_thought(message.from_user.id, thought_id)
-            await message.answer("✅ Мысль удалена", reply_markup=main_menu())
-            await state.clear()
-            return
-        except (ValueError, IndexError):
-            await message.answer("❌ Ошибка при удалении.", reply_markup=main_menu())
-            await state.clear()
-            return
-    else:
+    text = message.text or ""
+    if not text.startswith("🗑 Удалить "):
         await message.answer("Пожалуйста, выбери мысль для удаления или нажми 'Назад'.")
+        return
 
-@dp.message(F.text == "💬 Что мне сказали")
-async def show_support_replies(message):
+    parts = text.split()
+    try:
+        thought_id = int(parts[2])
+    except (ValueError, IndexError):
+        await message.answer("Не получилось понять, какую мысль удалить. Попробуй снова.")
+        return
+
+    try:
+        deleted = await db.delete_thought(message.from_user.id, thought_id)
+    except Exception:
+        logging.exception("Failed to delete thought")
+        await state.clear()
+        await send_main_menu(message, "Не удалось удалить мысль. Попробуй позже.")
+        return
+
+    await state.clear()
+    if deleted:
+        await send_main_menu(message, "✅ Мысль удалена")
+    else:
+        await send_main_menu(message, "Не нашёл такую мысль.")
+
+
+@dp.message(F.text == Buttons.SUPPORTS)
+async def show_support_replies(message: Message, state: FSMContext) -> None:
+    await state.clear()
     replies = await db.get_support_replies(message.from_user.id)
     if not replies:
-        await message.answer("😶 Ты ещё не получил ответов.", reply_markup=main_menu())
-    else:
-        reply = "🗣 Вот что тебе сказали:\n\n"
-        for i, r in enumerate(replies[:10], 1):
-            reply += f"{i}. {r[:100]}{'...' if len(r) > 100 else ''}\n\n"
-        await message.answer(reply, reply_markup=main_menu())
+        await send_main_menu(message, "😶 Ты ещё не получил ответов.")
+        return
 
-@dp.callback_query(F.data.startswith("support_"))
-async def support_thought(callback, state: FSMContext):
-    thought_id = int(callback.data.split("_")[1])
-    await state.update_data(current_thought_id=thought_id)
+    lines = ["🗣 Вот что тебе сказали:\n"]
+    for index, reply in enumerate(replies[:10], start=1):
+        preview = f"{reply[:100]}…" if len(reply) > 100 else reply
+        lines.append(f"{index}. {preview}")
+
+    await message.answer("\n".join(lines), reply_markup=MAIN_MENU_KEYBOARD)
+
+
+@dp.callback_query(F.data.startswith("support:"))
+async def support_thought(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        thought_id = int(callback.data.split(":", maxsplit=1)[1])
+    except (ValueError, IndexError):
+        await callback.answer("Не получилось обработать запрос.", show_alert=True)
+        return
+
+    author_id = await db.get_thought_author(thought_id)
+    if not author_id:
+        await callback.answer("Мысль уже удалена.", show_alert=True)
+        return
+
     await state.set_state(Form.writing_support)
-    await bot.send_message(callback.from_user.id, "💌 Напиши слова поддержки. Я передам автору мысли.")
+    await state.update_data(current_thought_id=thought_id, current_author_id=author_id)
+    await bot.send_message(
+        callback.from_user.id,
+        "💌 Напиши слова поддержки. Я передам автору мысли.",
+        reply_markup=CANCEL_KEYBOARD,
+    )
     await callback.answer()
 
+
 @dp.message(Form.writing_support)
-async def receive_support(message, state: FSMContext):
+async def receive_support(message: Message, state: FSMContext) -> None:
+    if message.text == Buttons.MAIN_MENU:
+        await state.clear()
+        await send_main_menu(message, "Главное меню")
+        return
+
+    text = (message.text or "").strip()
+    if not text:
+        await message.answer(
+            "Сообщение пустое. Напиши, что хочешь сказать автору, или нажми 'Главное меню'.",
+            reply_markup=CANCEL_KEYBOARD,
+        )
+        return
+
     data = await state.get_data()
     thought_id = data.get("current_thought_id")
-    author_id = await db.get_thought_author(thought_id)
+    author_id = data.get("current_author_id")
 
-    # Сохраняем поддержку
-    await db.save_support(thought_id, message.from_user.id, message.text)
+    if not thought_id or not author_id:
+        await state.clear()
+        await send_main_menu(message, "Мысль не найдена. Попробуй ещё раз.")
+        return
 
-    # Подсчитываем общее количество поддержек
-    support_count = await db.count_supports(thought_id)
+    try:
+        await db.save_support(thought_id, message.from_user.id, text)
+        support_count = await db.count_supports(thought_id)
+    except Exception:
+        logging.exception("Failed to save support")
+        await state.clear()
+        await send_main_menu(message, "Не удалось отправить поддержку. Попробуй позже.")
+        return
 
-    if author_id:
-        try:
+    try:
+        await bot.send_message(
+            author_id,
+            f"🌟 Кто-то поддержал твою мысль:\n\n\"{text}\"",
+        )
+        if support_count in {3, 5, 10}:
             await bot.send_message(
                 author_id,
-                f"🌟 Кто-то поддержал твою мысль:\n\n\"{message.text}\""
+                f"🧡 Твою мысль уже поддержали {support_count} раз(а).\nТы точно не один.",
             )
-            if support_count in [3, 5, 10]:  # можно расширить список порогов
-                await bot.send_message(
-                    author_id,
-                    f"🧡 Твою мысль уже поддержали {support_count} раз(а).\nТы точно не один."
-                )
-        except:
-            pass
+    except Exception:
+        logging.exception("Failed to notify author about support")
 
-    await message.answer("✅ Поддержка отправлена!", reply_markup=main_menu())
     await state.clear()
+    await send_main_menu(message, "✅ Поддержка отправлена!")
+
 
 @dp.message()
-async def fallback(message):
-    await message.answer(
+async def fallback(message: Message) -> None:
+    await send_main_menu(
+        message,
         "🤔 Я тебя не понял. Нажми на одну из кнопок ниже:",
-        reply_markup=main_menu()
     )
 
-async def main():
+
+async def main() -> None:
     await db.init_db()
     await dp.start_polling(bot, skip_updates=True)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())
